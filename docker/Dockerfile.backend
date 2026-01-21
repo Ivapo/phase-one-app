@@ -1,0 +1,55 @@
+# Development Dockerfile for Rust backend
+# Uses cargo-watch for hot reloading during development
+
+FROM rust:latest as builder
+
+WORKDIR /app
+
+# Install dependencies
+RUN apt-get update && apt-get install -y \
+    pkg-config \
+    libssl-dev \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install cargo-watch for development
+RUN cargo install cargo-watch sqlx-cli
+
+# Copy cargo files
+COPY backend/Cargo.toml backend/Cargo.lock ./
+
+# Pre-build dependencies
+RUN mkdir src && \
+    echo "fn main() {}" > src/main.rs && \
+    cargo build --release || true && \
+    rm -rf src
+
+COPY backend/src ./src
+COPY backend/migrations ./migrations
+
+# Build application
+RUN cargo build
+
+# Runtime stage
+FROM rust:latest
+
+WORKDIR /app
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y \
+    libssl3 \
+    libpq5 \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install cargo-watch
+RUN cargo install cargo-watch sqlx-cli
+
+# Copy built binary
+COPY --from=builder /app/target/debug/backend /usr/local/bin/backend
+
+# Expose port
+EXPOSE 8000
+
+# Run with cargo watch for hot reload
+CMD ["cargo", "watch", "-x", "run"]
